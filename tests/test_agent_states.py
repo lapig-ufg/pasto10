@@ -270,3 +270,56 @@ def test_analysis_requests_while_an_area_is_pending_are_deferred_not_refused(sta
     instructions = get_instructions(_context(registration_state=state, candidate_properties=[_candidate()]))
 
     assert "ANALYSIS REQUESTS" in instructions and "do not say the feature is unavailable" in instructions
+
+
+@pytest.mark.parametrize("registration_state", [None, "pending", "final"])
+def test_every_state_turns_a_shared_coordinate_or_pin_into_a_circle_in_the_same_reply(registration_state):
+    instructions = get_instructions(_context(registration_state=registration_state))
+
+    assert "EXACTLY ONE latitude/longitude pair" in instructions
+    assert "location pin" in instructions and "Lat: -33.0 Long: -56.0" in instructions
+    assert "IN THE SAME REPLY" in instructions and "default radius" in instructions
+    assert "never call the circular area \"your property\" or \"your farm\"" in instructions
+    assert instructions.rstrip().endswith(_agent_config["output_contract"].strip())
+
+
+def test_the_coordinate_rule_is_defined_once_and_reused_by_every_state():
+    rule = _agent_config["coordinate_share_rule"].strip()
+    for state in (None, "pending", "final"):
+        context = _context(registration_state=state, candidate_properties=[_candidate().model_dump()])
+        assert get_instructions(context).count(rule) == 1
+
+
+def test_output_contract_forbids_tables_short_lists_and_above_below_image_references():
+    contract = _agent_config["output_contract"]
+
+    assert "never use markdown tables, headings or `---`" in contract
+    assert '"above" or "below"' in contract
+
+
+def test_register_polygon_rules_do_not_depend_on_the_attachment_note():
+    for key in ("instructions_default", "instructions_pending_single", "instructions_final", "instructions_final_transect"):
+        assert 'with or without the note "[Geospatial file attached' in _agent_config[key]
+
+
+def test_tool_yaml_texts_contain_no_markdown_tables():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "domain" / "prompts" / "tools.yml").read_text(encoding="utf-8")
+
+    assert "|---" not in text and "| ---" not in text
+
+
+@pytest.mark.parametrize("registration_state", [None, "pending", "final"])
+def test_coordinate_rule_leaves_transects_polygons_and_links_to_their_tools(registration_state):
+    instructions = get_instructions(_context(registration_state=registration_state))
+
+    assert "does NOT cover" in instructions
+    assert "start_transect_registration_by_coordinates" in instructions and "never extract a coordinate from the link" in instructions
+
+
+def test_prompts_never_claim_a_save_without_a_tool_confirmation():
+    assert "NEVER say that something was saved, registered, updated or noted unless a tool result in THIS turn confirmed it" in _agent_config["output_contract"]
+    for key in ("instructions_final", "instructions_final_transect"):
+        assert "ONLY if its result says so" in _agent_config[key]
+        assert "already used" in _agent_config[key]

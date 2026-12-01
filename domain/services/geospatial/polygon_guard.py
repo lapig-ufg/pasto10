@@ -27,7 +27,10 @@ def _load_core():
 
 
 def validate(request: dict) -> dict:
-    """Builds, repairs, simplifies and measures the largest polygon of the request.
+    """Builds, repairs, merges, simplifies and measures the polygons of the request.
+
+    Several polygons (a FeatureCollection or GeometryCollection) become one geometry, their union; the area and vertex
+    limits apply to that total.
 
     Args:
         request (dict): The protocol document (see the module docstring).
@@ -37,6 +40,7 @@ def validate(request: dict) -> dict:
     """
     from shapely import get_num_coordinates
     from shapely.geometry import mapping, shape
+    from shapely.ops import unary_union
 
     core = _load_core()
     try:
@@ -54,7 +58,9 @@ def validate(request: dict) -> dict:
                 polygons.append(part)
         if not polygons:
             return {"ok": False, "kind": "not_polygon"}
-        polygon = max(polygons, key=lambda item: item.area)
+        polygon = core.polygonal_part(unary_union(polygons)) if len(polygons) > 1 else polygons[0]
+        if polygon is None:
+            return {"ok": False, "kind": "not_polygon"}
         simplified = core.polygonal_part(core.simplify_meters(polygon, request["simplify_m"]), request["max_repair_vertices"]) or polygon
         area = core.area_hectares(simplified)
         if area > request["max_area_ha"]:

@@ -239,7 +239,7 @@ property_tools:
       and reads it, and you must not copy coordinates yourself. A file with several polygons (paddocks) is
       registered as a single rural property, the union of all of them.
 
-      When the user's message contains the note "[Geospatial file attached: <name>]", the file was uploaded:
+      When a geospatial file is attached (with or without the note "[Geospatial file attached: <name>]"),
       call this tool with `geojson` EMPTY (the system reads the attached file; never copy coordinates). When
       the user pastes the GeoJSON text in the message, pass that text in `geojson`. Pass the GeoJSON text of
       the user's CURRENT message in `geojson` (it may follow the words "GeoJSON provided by the user:");
@@ -292,6 +292,10 @@ property_tools:
     results:
       no_pending_area: |
         There is no area pending confirmation. Ask the user for the coordinate (or a Google Maps link) of the area they want to register first.
+      invalid_name: |
+        The name was not accepted (it is empty, has more than one line or is longer than {max_length} characters). Nothing was registered. Tell the user in plain words and ask for a short name, up to {max_length} characters.
+      duplicate_name: |
+        There is already a registered area named "{name}". Nothing was registered. Ask the user for a different name for this area.
       confirmed_prompt_name: |
         The area was confirmed:
         > {area_details}
@@ -323,6 +327,10 @@ property_tools:
     results:
       no_pending_area: |
         There is no area pending registration. Ask the user for the coordinate (or a Google Maps link) of the area they want to register first.
+      invalid_name: |
+        The name was not accepted (it is empty, has more than one line or is longer than {max_length} characters). Nothing was registered. Tell the user in plain words and ask for a short name, up to {max_length} characters.
+      duplicate_name: |
+        There is already a registered area named "{name}". Nothing was registered. Ask the user for a different name for this area.
       needs_total_area: |
         The transect "{name}" still needs the total area of the property in hectares. Ask for it (between {min_area_ha} and {max_area_ha} ha) and then call `complete_registration` again with the name and `total_area_ha`.
       invalid_total_area: |

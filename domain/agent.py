@@ -186,7 +186,8 @@ def get_instructions(run_context: RunContext) -> str:
     - otherwise: context blocks + ``<user-persona>`` + ``<registrations>``
       (registered areas or ``registrations_empty``) + ``instructions_default``.
 
-    Every state ends with the ``output_contract`` text. All texts come from
+    Every state ends with the ``coordinate_share_rule`` text (a coordinate or location pin starts a circular
+    registration in the same reply) followed by the ``output_contract`` text. All texts come from
     ``domain/prompts/agents.yml`` (``single_agent``).
 
     Args:
@@ -233,4 +234,4 @@ def get_instructions(run_context: RunContext) -> str:
             ) if part
         )
 
-    return instructions + "\n\n" + _agent_config["output_contract"].strip()
+    return "\n\n".join((instructions, _agent_config["coordinate_share_rule"].strip(), _agent_config["output_contract"].strip()))

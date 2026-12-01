@@ -20,9 +20,16 @@ def test_manifest_uses_the_current_feature_names():
         "interaction-assessment",
         "summarization",
         "guardrails",
+        "onboarding",
         "terms-acceptance",
     }
     assert not {"feedback_workflow", "pii_guardrail"} & set(manifest.features)
+
+
+def test_the_onboarding_gate_is_off_so_a_first_message_reaches_the_main_agent():
+    manifest = Manifest.load(ROOT / "semente.yaml")
+
+    assert manifest.features["onboarding"] is False
 
 
 def test_the_terms_gate_is_disabled_and_points_at_an_existing_file():

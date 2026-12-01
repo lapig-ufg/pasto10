@@ -50,6 +50,53 @@ _COMPONENT = "property_tools"
 _MIN_RADIUS_METERS = 50
 _MAX_RADIUS_METERS = 1000
 _DEFAULT_RADIUS_METERS = 500
+_MAX_NAME_LENGTH = 60
+
+
+def _validate_name(name: object) -> str | None:
+    """Normalizes a user-chosen area name, or returns None when it is not acceptable.
+
+    Args:
+        name (object): The value the model passed as the name.
+
+    Returns:
+        str | None: The name with leading/trailing whitespace removed and inner runs of spaces and tabs collapsed
+        to one space; None when it is not a string, is empty after stripping, contains a line break or is longer
+        than 60 characters.
+    """
+    if not isinstance(name, str):
+        return None
+    if any(char in name.strip() for char in "\r\n\u2028\u2029"):
+        return None
+    cleaned = " ".join(name.split())
+    if not cleaned or len(cleaned) > _MAX_NAME_LENGTH:
+        return None
+    return cleaned
+
+
+def _check_name(run_context: RunContext, name: object, tool_key: str) -> tuple[str | None, ToolResult | None]:
+    """Validates a name and checks it against the registered areas of the session.
+
+    Args:
+        run_context (RunContext): The run context holding ``session_state`` (read only).
+        name (object): The name the model passed.
+        tool_key (str): Tool whose ``invalid_name`` / ``duplicate_name`` results are rendered.
+
+    Returns:
+        tuple[str | None, ToolResult | None]: ``(normalized_name, None)`` when usable; ``(None, result)`` with the
+        ``invalid_name`` result (see ``_validate_name``) or the ``duplicate_name`` result (a registered area already
+        has this name, compared case-insensitively).
+
+    Side effects:
+        None; nothing is written, so the caller must return the result before touching the session.
+    """
+    cleaned = _validate_name(name)
+    if cleaned is None:
+        return None, ToolResult(content=get_tool_result_text(_COMPONENT, tool_key, "invalid_name", max_length=_MAX_NAME_LENGTH))
+    taken = {(feature.name or "").strip().casefold() for feature in get_registered_features(run_context.session_state).features}
+    if cleaned.casefold() in taken:
+        return None, ToolResult(content=get_tool_result_text(_COMPONENT, tool_key, "duplicate_name", name=cleaned))
+    return cleaned, None
 
 
 def _validate_buffer_radius(radius: float, tool_key: str) -> ToolResult | None:
@@ -603,12 +650,15 @@ def confirm_registration(
 
     Args:
         run_context (RunContext): The run context holding ``session_state``.
-        name (str, optional): Display name, when the user already gave one.
+        name (str, optional): Display name, when the user already gave one (empty or blank counts as no name, so
+            the flow only moves to the naming step); normalized by ``_validate_name``
+            (stripped, spaces collapsed, at most 60 characters, no line breaks).
         total_area_ha (float, optional): Total property area in hectares, only
             for a transect.
 
     Returns:
-        ToolResult: ``confirmed_prompt_name`` (no name), the registration
+        ToolResult: ``invalid_name`` or ``duplicate_name`` (a provided name that is unusable or already registered,
+        checked first; nothing is written), ``confirmed_prompt_name`` (no name), the registration
         completion text (with name), ``confirmed_prompt_name_area`` when a
         transect is confirmed without a name or area, ``confirmed_prompt_area``
         when a transect name is given without its area, ``invalid_total_area``
@@ -633,6 +683,13 @@ def confirm_registration(
             run_context.session_state["candidate_properties"] = []
             return ToolResult(content=get_tool_result_text("property_tools", "confirm_registration", "no_pending_area"))
 
+        if isinstance(name, str) and not name.strip():
+            name = None
+        if name is not None:
+            name, rejected = _check_name(run_context, name, "confirm_registration")
+            if rejected is not None:
+                return rejected
+
         candidate = Feature.model_validate(candidate_properties[0])
         if candidate.feature_type == "transect" and total_area_ha is not None:
             invalid = _validate_total_area(total_area_ha, "confirm_registration")
@@ -642,7 +699,7 @@ def confirm_registration(
             candidate_properties = [candidate.model_dump()]
             run_context.session_state["candidate_properties"] = candidate_properties
 
-        if name:
+        if name is not None:
             if candidate.feature_type == "transect" and candidate.total_area <= 0:
                 candidate = _named_candidate(candidate, name)
                 run_context.session_state["candidate_properties"] = [candidate.model_dump()]
@@ -688,12 +745,14 @@ def complete_registration(
 
     Args:
         run_context (RunContext): The run context holding ``session_state``.
-        name (str): Display name for the area.
+        name (str): Display name for the area; normalized by ``_validate_name`` (stripped, spaces collapsed, at most
+            60 characters, no line breaks).
         total_area_ha (float, optional): Total property area in hectares, only
             for a transect.
 
     Returns:
-        ToolResult: The registration completion text, ``needs_total_area`` or
+        ToolResult: ``invalid_name`` or ``duplicate_name`` (checked first; nothing is written, and
+        ``registration_state`` and ``candidate_properties`` stay as they were), the registration completion text, ``needs_total_area`` or
         ``invalid_total_area`` for a transect without a valid area,
         ``no_pending_area`` when there is no candidate, or ``error``.
 
@@ -711,6 +770,10 @@ def complete_registration(
             run_context.session_state["registration_state"] = None
             run_context.session_state["candidate_properties"] = []
             return ToolResult(content=get_tool_result_text("property_tools", "complete_registration", "no_pending_area"))
+
+        name, rejected = _check_name(run_context, name, "complete_registration")
+        if rejected is not None:
+            return rejected
 
         candidate = Feature.model_validate(candidate_properties[0])
         if candidate.feature_type == "transect":

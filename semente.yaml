@@ -9,6 +9,7 @@ features:
   interaction-assessment: true
   summarization: true
   guardrails: true
+  onboarding: false
   terms-acceptance:
     enable: false
     file: domain/terms.md

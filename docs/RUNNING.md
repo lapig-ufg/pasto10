@@ -140,6 +140,12 @@ docker compose up --build                                  # regular code rebuil
    are united). For a line sampling, give two coordinates and ask for a transect; after confirming the line, give a
    name and the total area of the property in hectares. The Google Maps link is just another way to give the buffer center.
 
+Registration rules you can try: paste a GeoJSON with two separate polygons (it is registered as one property whose
+area is the sum, and the limits apply to the total); give an empty or very long name (60 characters at most, one
+line) and the assistant asks for another; reuse the name of a registered area (compared ignoring case) and it is
+refused as a duplicate; send a location pin or a message with exactly one coordinate such as `I want to register my property at coordinates
+Lat: -33.0 Long: -56.0.` (two coordinates mean a transect, a link means the Google Maps tool) and the circle is started in the same reply, without calling it "your property".
+
 What to expect: each answer shows the map or figures and says the year and the source. Maps after 2022 are
 experimental estimates and the assistant warns about it; the two negative controls (Lima, Atacama) should
 return little or no pasture. A registered circular area is approximate and not a property boundary; a boundary you
@@ -154,6 +160,9 @@ Offline tests (no keys, no network, a few seconds):
 ```
 uv run pytest
 ```
+
+This includes the registration rules (polygon union, name validation and duplicates) and `tests/test_prompts_tools.py`,
+which checks that every tool named in the prompts exists in the state where it is mentioned.
 
 End-to-end tests (real Earth Engine, Open-Meteo and network; need the `GEE_*` variables exported):
 
