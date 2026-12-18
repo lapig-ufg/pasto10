@@ -551,3 +551,107 @@ def test_register_polygon_rejects_invalid_geojson():
 
     assert not result.images and "could not be read" in result.content
     assert "registration_state" not in run_context.session_state
+
+
+def test_register_polygon_with_two_pasted_polygons_registers_their_union():
+    import json
+
+    second = {"type": "Polygon", "coordinates": [[[-47.31, -15.51], [-47.29, -15.51], [-47.29, -15.49], [-47.31, -15.49], [-47.31, -15.51]]]}
+    content = json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": geometry} for geometry in (SQUARE_GEOJSON, second)
+    ]})
+    run_context = _context()
+
+    result = property_tools.register_polygon(run_context=run_context, geojson=content)
+
+    assert result.images
+    candidate = run_context.session_state["candidate_properties"][0]
+    assert candidate["total_area"] == pytest.approx(2 * 476.59, rel=0.01)
+    assert len(candidate["coords"]) == 2
+
+
+@pytest.mark.parametrize("tool", ["confirm_registration", "complete_registration"])
+@pytest.mark.parametrize("name", ["x" * 500, "North\nPaddock"])
+def test_invalid_name_is_refused_without_writing(tool, name):
+    run_context = _pending_context()
+    before = copy.deepcopy(run_context.session_state)
+
+    result = getattr(property_tools, tool)(run_context=run_context, name=name)
+
+    expected = property_tools.get_tool_result_text("property_tools", tool, "invalid_name", max_length=60)
+    assert result.content == expected
+    assert run_context.session_state == before
+    assert run_context.session_state["registration_state"] == "pending"
+
+
+def test_name_is_normalized_before_registering():
+    run_context = _pending_context()
+
+    property_tools.confirm_registration(run_context=run_context, name="  North   Paddock \t")
+
+    registered = run_context.session_state["all_properties"]["features"]
+    assert _metadata(registered[0])["name"] == "North Paddock"
+
+
+def test_name_of_sixty_characters_is_accepted():
+    run_context = _pending_context()
+
+    property_tools.complete_registration(run_context=run_context, name="x" * 60)
+
+    assert len(run_context.session_state["all_properties"]["features"]) == 1
+
+
+@pytest.mark.parametrize("tool", ["confirm_registration", "complete_registration"])
+def test_duplicate_name_is_refused_case_insensitively_without_writing(tool):
+    run_context = _pending_context()
+    property_tools.complete_registration(run_context=run_context, name="North Paddock")
+    _start(run_context)
+    before = copy.deepcopy(run_context.session_state)
+
+    result = getattr(property_tools, tool)(run_context=run_context, name="  north paddock ")
+
+    expected = property_tools.get_tool_result_text("property_tools", tool, "duplicate_name", name="north paddock")
+    assert result.content == expected
+    assert run_context.session_state == before
+    assert len(run_context.session_state["all_properties"]["features"]) == 1
+
+
+def test_a_different_name_registers_normally_after_a_duplicate():
+    run_context = _pending_context()
+    property_tools.complete_registration(run_context=run_context, name="North Paddock")
+    _start(run_context)
+
+    property_tools.complete_registration(run_context=run_context, name="South Paddock")
+
+    names = [_metadata(feature)["name"] for feature in run_context.session_state["all_properties"]["features"]]
+    assert names == ["North Paddock", "South Paddock"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "\n"])
+def test_confirm_with_a_blank_name_only_moves_to_the_naming_step(name):
+    run_context = _pending_context()
+
+    property_tools.confirm_registration(run_context=run_context, name=name)
+
+    assert run_context.session_state["registration_state"] == "final"
+    assert run_context.session_state.get("all_properties") is None
+
+
+@pytest.mark.parametrize("name", ["", "   ", "\n"])
+def test_complete_with_a_blank_name_is_invalid(name):
+    run_context = _pending_context()
+    before = copy.deepcopy(run_context.session_state)
+
+    result = property_tools.complete_registration(run_context=run_context, name=name)
+
+    assert result.content == property_tools.get_tool_result_text("property_tools", "complete_registration", "invalid_name", max_length=60)
+    assert run_context.session_state == before
+
+
+def test_boolean_coordinates_are_invalid_not_an_unexpected_error():
+    run_context = _context()
+
+    result = _start(run_context, latitude=True, longitude=-47.5)
+
+    assert "unexpected error" not in result.content.lower()
+    assert not result.images and run_context.session_state == {}

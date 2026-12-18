@@ -91,8 +91,45 @@ def max_polygon_vertices() -> int:
     return value if value > 0 else DEFAULT_MAX_VERTICES
 
 
+def _expand(geometry: object) -> list[dict]:
+    """Returns the polygonal members of one raw geometry, expanding a ``GeometryCollection`` (one level, at most ``MAX_FEATURES``).
+
+    Args:
+        geometry (object): A raw GeoJSON geometry mapping (anything else yields no geometries).
+
+    Returns:
+        list[dict]: The geometry itself, or the Polygon/MultiPolygon members of a collection.
+
+    Raises:
+        InvalidPolygon: ``too_many_features`` when a collection has more than ``MAX_FEATURES`` members.
+    """
+    if not isinstance(geometry, dict):
+        return []
+    if geometry.get("type") == "GeometryCollection":
+        members = geometry.get("geometries", [])
+        if not isinstance(members, list):
+            return []
+        if len(members) > MAX_FEATURES:
+            raise InvalidPolygon("too_many_features", f"{len(members)} geometries > {MAX_FEATURES}")
+        return [member for member in members if isinstance(member, dict) and member.get("type") in ("Polygon", "MultiPolygon")]
+    return [geometry]
+
+
 def _geometries(data: dict) -> list[dict]:
-    """Collects the geometries of a GeoJSON Feature, FeatureCollection or geometry (at most ``MAX_FEATURES`` features)."""
+    """Collects the geometries of a GeoJSON Feature, FeatureCollection, GeometryCollection or geometry (at most ``MAX_FEATURES`` features).
+
+    A ``GeometryCollection`` is expanded to its polygonal members wherever it appears (top level, or as the geometry of a
+    Feature).
+
+    Args:
+        data (dict): The parsed GeoJSON document.
+
+    Returns:
+        list[dict]: Raw geometries.
+
+    Raises:
+        InvalidPolygon: ``too_many_features`` when features or collection members exceed ``MAX_FEATURES``.
+    """
     kind = data.get("type")
     if kind == "FeatureCollection":
         features = data.get("features", [])
@@ -100,10 +137,14 @@ def _geometries(data: dict) -> list[dict]:
             return []
         if len(features) > MAX_FEATURES:
             raise InvalidPolygon("too_many_features", f"{len(features)} features > {MAX_FEATURES}")
-        return [feature.get("geometry") for feature in features if isinstance(feature, dict) and feature.get("geometry")]
+        found = []
+        for feature in features:
+            if isinstance(feature, dict) and feature.get("geometry"):
+                found.extend(_expand(feature["geometry"]))
+        return found
     if kind == "Feature":
-        return [data["geometry"]] if data.get("geometry") else []
-    return [data] if kind else []
+        return _expand(data["geometry"]) if data.get("geometry") else []
+    return _expand(data) if kind else []
 
 
 def _check_position(position: list) -> None:
@@ -227,9 +268,9 @@ def parse_geojson(
     most ``MAX_FEATURES`` features and ``MAX_RINGS`` rings per polygon, and ``max_vertices`` positions (all features
     together), all checked on the raw JSON; coordinates must be finite lon/lat numbers; an invalid polygon with
     more than ``max_repair_vertices`` vertices is refused; and the shapely work runs in a child process killed after
-    ``timeout_seconds``. Invalid small rings are repaired and the geometry is simplified to about 5 m. With several
-    polygonal features the largest is used (Semente's geofile conversion already merges the parts of a file into one
-    MultiPolygon, so a whole property is kept).
+    ``timeout_seconds``. Invalid small rings are repaired and the geometry is simplified to about 5 m. Several
+    polygonal features (FeatureCollection or GeometryCollection) become one MultiPolygon, their union, exactly like a
+    geofile; the area and vertex limits apply to the total.
 
     Args:
         content (str | bytes): GeoJSON text (Feature, FeatureCollection or geometry).

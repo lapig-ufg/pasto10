@@ -76,3 +76,13 @@ def test_prompt_files_are_english(path):
 def test_dry_matter_is_never_abbreviated_in_portuguese():
     for path in PROMPTS.glob("*.yml"):
         assert not re.search(r"\bt MS\b|\bMS/ha\b", path.read_text(encoding="utf-8"))
+
+
+def test_no_instruction_tells_the_model_to_call_a_circle_or_transect_a_property_or_farm():
+    forbidden = re.compile(r"(?<![Nn]ever )(?<!not )call (?:it|the (?:circle|circular area|transect|line))[^.\n]{0,40}[\"“](?:your |my )?(?:property|farm)", re.IGNORECASE)
+    for path in PROMPTS.glob("*.yml"):
+        text = path.read_text(encoding="utf-8")
+        assert not forbidden.search(text), path.name
+        for line in text.splitlines():
+            if re.search(r"\"(?:your|my) (?:property|farm)\"", line):
+                assert "never" in line.lower() or "does not make" in line.lower(), f"{path.name}: {line.strip()[:90]}"

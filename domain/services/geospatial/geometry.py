@@ -43,8 +43,10 @@ def is_valid_coordinate(latitude: float, longitude: float) -> bool:
     Returns:
         bool: True when both values are finite numbers with
         ``|latitude| <= MAX_ABS_LATITUDE`` and ``|longitude| <= MAX_ABS_LONGITUDE``;
-        False otherwise (including non-numeric values).
+        False otherwise (including non-numeric values and booleans).
     """
+    if isinstance(latitude, bool) or isinstance(longitude, bool):
+        return False
     try:
         return (
             math.isfinite(latitude) and math.isfinite(longitude)
